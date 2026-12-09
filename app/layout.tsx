@@ -2,6 +2,7 @@ import type {Metadata} from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { AdminLayout } from '@/components/AdminLayout';
+import { AuthProvider } from '@/lib/auth';
 
 export const metadata: Metadata = {
   title: 'Oja Admin Portal',
@@ -13,9 +14,11 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased font-sans bg-background text-foreground" suppressHydrationWarning>
         <ThemeProvider defaultTheme="light" storageKey="oja-admin-theme">
-          <AdminLayout>
-            {children}
-          </AdminLayout>
+          <AuthProvider>
+            <AdminLayout>
+              {children}
+            </AdminLayout>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

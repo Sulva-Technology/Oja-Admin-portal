@@ -1,218 +1,149 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { format } from "date-fns";
-import { Search, Eye, CheckCircle, XCircle, Clock, ShieldCheck, AlertTriangle } from "lucide-react";
+import { FileText, Check, X } from "lucide-react";
 import { motion } from "motion/react";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
-import Image from "next/image";
-
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
+import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import * as api from "@/lib/api";
+import type { Verification } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { errorMessage } from "@/lib/format";
+import { Empty, ErrorBlock, LoadingBlock, PageHeader } from "@/components/State";
 
 export default function VerificationPage() {
-  const { data: verifications, error, isLoading, mutate } = useSWR('/api/data?type=verifications', fetcher, { refreshInterval: 5000 });
-  const [filter, setFilter] = useState<string>("all");
+  const { can } = useAuth();
+  const [status, setStatus] = useState("pending");
+  const { data, error, isLoading, mutate } = useSWR(["verifications", status], () => api.getVerifications(status), { refreshInterval: 30_000 });
 
-  const [actionItem, setActionItem] = useState<any>(null);
-  const [actionType, setActionType] = useState<"approve" | "reject" | "view" | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
+  const [viewing, setViewing] = useState<Verification | null>(null);
+  const [rejecting, setRejecting] = useState<Verification | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const canReview = can("moderator", "support_agent");
 
-  if (isLoading) {
-    return <div className="p-8"><div className="h-8 w-32 bg-muted animate-pulse rounded mb-6"></div><div className="h-[400px] w-full bg-muted/20 animate-pulse rounded"></div></div>;
-  }
-  if (error || !verifications) return <div>Error loading verifications</div>;
-
-  const filteredVerifications = verifications.filter((v: any) => {
-    if (filter !== "all" && v.status !== filter) return false;
-    return true;
-  });
-
-  const handleAction = async () => {
-    if (!actionItem || !actionType || actionType === 'view') return;
-
-    if (actionType === 'reject' && !rejectReason) return; // Basic validation
-
-    await fetch('/api/data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'updateVerificationStatus',
-        payload: {
-          id: actionItem.id,
-          status: actionType === 'approve' ? 'approved' : 'rejected',
-          reason: actionType === 'reject' ? rejectReason : undefined
-        }
-      })
-    });
-
-    mutate();
-    setActionItem(null);
-    setActionType(null);
-    setRejectReason("");
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'approved': return <Badge variant="success">Approved</Badge>;
-      case 'pending': return <Badge variant="warning">Pending</Badge>;
-      case 'rejected': return <Badge variant="destructive">Rejected</Badge>;
-      default: return <Badge variant="outline">{status}</Badge>;
+  async function review(v: Verification, decision: "approved" | "rejected", why?: string) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.reviewVerification(v.workerId, decision, why);
+      await mutate();
+      setRejecting(null);
+      setViewing(null);
+      setReason("");
+    } catch (e) {
+      setActionError(errorMessage(e));
+    } finally {
+      setBusy(false);
     }
-  };
-
-  const pending = verifications.filter((v: any) => v.status === 'pending').length;
-  const approved = verifications.filter((v: any) => v.status === 'approved').length;
-  const rejected = verifications.filter((v: any) => v.status === 'rejected').length;
+  }
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">Verification Queue</h1>
-        {pending > 0 && (
-          <span className="flex items-center gap-1.5 text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full">
-            <Clock size={12} /> {pending} awaiting review
-          </span>
-        )}
-      </div>
+      <PageHeader title="Verification queue">
+        <Tabs value={status} onValueChange={setStatus}>
+          <TabsList>
+            <TabsTrigger value="pending">Pending</TabsTrigger>
+            <TabsTrigger value="approved">Approved</TabsTrigger>
+            <TabsTrigger value="rejected">Rejected</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </PageHeader>
 
-      {/* KPI chips */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3 shadow-sm">
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><Clock size={18} /></div>
-          <div><p className="text-2xl font-black text-foreground">{pending}</p><p className="text-xs text-muted-foreground font-medium">Pending</p></div>
+      {isLoading ? <LoadingBlock /> : error || !data ? <ErrorBlock error={error} onRetry={() => mutate()} /> : data.length === 0 ? (
+        <Empty>Nothing {status} right now.</Empty>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {data.map((v) => (
+            <Card key={v.id} className="shadow-sm border-border">
+              <CardContent className="p-5 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-foreground">{v.workerName}</div>
+                    <div className="text-xs text-muted-foreground">{v.email}{v.phone ? ` · ${v.phone}` : ""}</div>
+                  </div>
+                  <Badge variant={v.status === "approved" ? "success" : v.status === "rejected" ? "destructive" : "warning"}>{v.status}</Badge>
+                </div>
+                <div className="text-sm text-muted-foreground space-y-1">
+                  {v.categories.length > 0 && <div><span className="font-medium text-foreground">Services:</span> {v.categories.join(", ")}</div>}
+                  {v.location && <div><span className="font-medium text-foreground">Location:</span> {v.location}</div>}
+                  {v.submittedDate && <div><span className="font-medium text-foreground">Submitted:</span> {format(new Date(v.submittedDate), "MMM d, yyyy HH:mm")}</div>}
+                  {v.rejectionReason && <div className="text-destructive">Rejected: {v.rejectionReason}</div>}
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button variant="outline" size="sm" disabled={!v.hasDocument} onClick={() => setViewing(v)}><FileText className="w-4 h-4 mr-1" /> {v.hasDocument ? "View document" : "No document"}</Button>
+                  {canReview && v.status === "pending" && v.hasDocument && (
+                    <>
+                      <Button size="sm" disabled={busy} onClick={() => review(v, "approved")}><Check className="w-4 h-4 mr-1" /> Approve</Button>
+                      <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setRejecting(v); setActionError(null); }}><X className="w-4 h-4 mr-1" /> Reject</Button>
+                    </>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
-        <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3 shadow-sm">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><ShieldCheck size={18} /></div>
-          <div><p className="text-2xl font-black text-foreground">{approved}</p><p className="text-xs text-muted-foreground font-medium">Approved</p></div>
-        </div>
-        <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3 shadow-sm">
-          <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0"><AlertTriangle size={18} /></div>
-          <div><p className="text-2xl font-black text-foreground">{rejected}</p><p className="text-xs text-muted-foreground font-medium">Rejected</p></div>
-        </div>
-      </div>
+      )}
+      {actionError && !rejecting && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
 
-      <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col">
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <div className="flex flex-wrap gap-2">
-            <Button variant={filter === 'all' ? 'default' : 'outline'} onClick={() => setFilter('all')} size="sm">All</Button>
-            <Button variant={filter === 'pending' ? 'default' : 'outline'} onClick={() => setFilter('pending')} size="sm">Pending</Button>
-            <Button variant={filter === 'approved' ? 'default' : 'outline'} onClick={() => setFilter('approved')} size="sm">Approved</Button>
-            <Button variant={filter === 'rejected' ? 'default' : 'outline'} onClick={() => setFilter('rejected')} size="sm">Rejected</Button>
-          </div>
-        </div>
-
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Worker Name</TableHead>
-              <TableHead>Submitted Date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Document</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredVerifications.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                  No verifications found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredVerifications.map((item: any) => (
-                <TableRow key={item.id} className="group">
-                  <TableCell className="font-medium text-foreground">{item.workerName}</TableCell>
-                  <TableCell className="text-muted-foreground">{format(new Date(item.submittedDate), 'MMM d, yyyy')}</TableCell>
-                  <TableCell>{getStatusBadge(item.status)}</TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="sm" onClick={() => { setActionItem(item); setActionType('view'); }} className="h-8">
-                      <Eye className="mr-2 h-4 w-4" /> View Doc
-                    </Button>
-                  </TableCell>
-                  <TableCell className="text-right space-x-2">
-                    {item.status === 'pending' && (
-                      <>
-                        <Button variant="outline" size="sm" className="h-8 bg-success/10 text-success border-success/20 hover:bg-success hover:text-white" onClick={() => { setActionItem(item); setActionType('approve'); }}>
-                          Approve
-                        </Button>
-                        <Button variant="outline" size="sm" className="h-8 bg-destructive/10 text-destructive border-destructive/20 hover:bg-destructive hover:text-white" onClick={() => { setActionItem(item); setActionType('reject'); }}>
-                          Reject
-                        </Button>
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-
-      <Dialog open={!!actionType} onOpenChange={(open) => !open && setActionType(null)}>
-        <DialogContent className={actionType === 'view' ? "sm:max-w-xl" : ""}>
+      <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>
-              {actionType === 'view' && 'Document Viewer'}
-              {actionType === 'approve' && 'Approve Verification'}
-              {actionType === 'reject' && 'Reject Verification'}
-            </DialogTitle>
-            <DialogDescription>
-              {actionType === 'approve' && `Are you sure you want to approve ${actionItem?.workerName}?`}
-              {actionType === 'reject' && `Please provide a reason for rejecting ${actionItem?.workerName}.`}
-            </DialogDescription>
+            <DialogTitle>{viewing?.workerName} — identity document</DialogTitle>
+            <DialogDescription>Viewing is recorded in the audit log. Do not download or share this document.</DialogDescription>
           </DialogHeader>
+          {viewing && <DocumentViewer key={viewing.workerId} workerId={viewing.workerId} />}
+        </DialogContent>
+      </Dialog>
 
-          {actionType === 'view' && (
-            <div className="relative w-full h-[400px] bg-muted rounded-md overflow-hidden">
-              <Image src={actionItem?.documentUrl || 'https://picsum.photos/seed/doc1/400/600'} alt="Document" fill className="object-contain" referrerPolicy="no-referrer" />
-            </div>
-          )}
-
-          {actionType === 'reject' && (
-            <div className="py-4">
-              <Input
-                placeholder="Reason for rejection (e.g., Image too blurry)"
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                autoFocus
-              />
-            </div>
-          )}
-
+      <Dialog open={!!rejecting} onOpenChange={(o) => { if (!o) { setRejecting(null); setReason(""); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject {rejecting?.workerName}</DialogTitle>
+            <DialogDescription>The worker is emailed this reason and can upload a new document.</DialogDescription>
+          </DialogHeader>
+          <label className="block text-sm font-medium">
+            Reason
+            <Input className="mt-1" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} autoFocus placeholder="e.g. Document is blurry or expired" />
+          </label>
+          {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
           <DialogFooter>
-            {actionType === 'view' ? (
-              <DialogClose asChild>
-                <Button>Close</Button>
-              </DialogClose>
-            ) : (
-              <>
-                <DialogClose asChild>
-                  <Button variant="outline">Cancel</Button>
-                </DialogClose>
-                <Button
-                  variant={actionType === 'reject' ? 'destructive' : 'default'}
-                  onClick={handleAction}
-                  disabled={actionType === 'reject' && !rejectReason.trim()}
-                >
-                  Confirm
-                </Button>
-              </>
-            )}
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+            <Button variant="destructive" disabled={busy || !reason.trim()} onClick={() => rejecting && review(rejecting, "rejected", reason.trim())}>Reject worker</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </motion.div>
+  );
+}
+
+function DocumentViewer({ workerId }: { workerId: string }) {
+  const [doc, setDoc] = useState<{ url: string; type: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | null = null;
+    api.getVerificationDocument(workerId)
+      .then((d) => { if (cancelled) URL.revokeObjectURL(d.url); else { url = d.url; setDoc(d); } })
+      .catch((e) => { if (!cancelled) setError(errorMessage(e)); });
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+  }, [workerId]);
+
+  return (
+    <div className="min-h-[300px] max-h-[65vh] overflow-auto flex items-center justify-center bg-muted/30 rounded-md">
+      {error ? <p role="alert" className="text-sm text-destructive p-4">{error}</p>
+        : !doc ? <LoadingBlock label="Fetching document…" />
+        : doc.type === "application/pdf" ? <a href={doc.url} target="_blank" rel="noopener noreferrer" className="text-primary underline p-6">Open the PDF in a new tab</a>
+        // eslint-disable-next-line @next/next/no-img-element -- a blob: URL of an uploaded file; next/image cannot optimise it
+        : <img src={doc.url} alt="Uploaded identity document" className="max-w-full" />}
+    </div>
   );
 }

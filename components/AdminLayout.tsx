@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -19,6 +19,9 @@ import {
   X
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth, TIER_LABEL } from "@/lib/auth";
+import type { AdminTier, Me } from "@/lib/api";
+import { LoginScreen } from "@/components/LoginScreen";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
@@ -32,23 +35,8 @@ const NAV_ITEMS = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function AdminLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const [loading, setLoading] = useState(true);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-
-  useEffect(() => {
-    setIsMobileMenuOpen(false);
-  }, [pathname]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const SidebarContent = () => (
+function SidebarContent({ pathname, me, tier, onClose, onSignOut }: { pathname: string; me: Me | null; tier: AdminTier | null; onClose: () => void; onSignOut: () => Promise<void> }) {
+  return (
     <>
       <div className="p-6 flex items-center justify-between">
         <div className="flex items-center space-x-3">
@@ -56,7 +44,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           </div>
           <span className="text-xl font-bold text-white tracking-tight">Oja Admin</span>
         </div>
-        <button onClick={() => setIsMobileMenuOpen(false)} className="md:hidden text-white hover:text-white/80">
+        <button onClick={onClose} className="md:hidden text-white hover:text-white/80">
           <X className="w-6 h-6" />
         </button>
       </div>
@@ -70,6 +58,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
+              onClick={onClose}
               className={cn(
                 "flex items-center space-x-3 px-3 py-2 rounded-md transition-colors duration-150 ease-in-out text-sm font-medium",
                 isActive 
@@ -85,18 +74,32 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       </nav>
       
       <div className="p-4 border-t border-white/10">
-        <button className="flex items-center space-x-3 px-3 py-2 w-full rounded-md text-sidebar-foreground/80 hover:bg-white/10 transition-colors text-sm font-medium">
+        {me && (
+          <div className="px-3 pb-3 text-xs text-sidebar-foreground/70 truncate">
+            <div className="truncate font-medium text-white/90">{me.name || me.email}</div>
+            <div>{tier ? TIER_LABEL[tier] : "Admin"}</div>
+          </div>
+        )}
+        <button onClick={() => void onSignOut()} className="flex items-center space-x-3 px-3 py-2 w-full rounded-md text-sidebar-foreground/80 hover:bg-white/10 transition-colors text-sm font-medium">
           <LogOut className="w-5 h-5" />
           <span>Sign Out</span>
         </button>
       </div>
     </>
   );
+}
+
+export function AdminLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { status, me, tier, signOut } = useAuth();
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  if (status === "anonymous") return <LoginScreen />;
 
   return (
     <div className="flex flex-col md:flex-row h-screen w-full bg-background overflow-hidden font-sans">
       <AnimatePresence>
-        {loading && (
+        {status === "loading" && (
           <motion.div
             initial={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -142,7 +145,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
 
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex w-64 bg-sidebar text-sidebar-foreground flex-shrink-0 flex-col h-full border-r border-border/10">
-        <SidebarContent />
+        <SidebarContent pathname={pathname} me={me} tier={tier} onClose={() => setIsMobileMenuOpen(false)} onSignOut={signOut} />
       </aside>
 
       {/* Mobile Sidebar Overlay */}
@@ -163,7 +166,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
               transition={{ type: "spring", bounce: 0, duration: 0.3 }}
               className="fixed inset-y-0 left-0 w-64 bg-sidebar text-sidebar-foreground flex flex-col z-50 shadow-xl md:hidden"
             >
-              <SidebarContent />
+              <SidebarContent pathname={pathname} me={me} tier={tier} onClose={() => setIsMobileMenuOpen(false)} onSignOut={signOut} />
             </motion.aside>
           </>
         )}
@@ -172,7 +175,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
       {/* Main Content */}
       <main className="flex-1 h-full overflow-y-auto relative w-full">
         <div className="p-4 md:p-8 max-w-7xl mx-auto min-h-full">
-          {children}
+          {status === "authenticated" ? children : null}
         </div>
       </main>
     </div>

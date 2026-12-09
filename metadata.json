@@ -1,6 +1,1 @@
-{
-  "name": "",
-  "description": "",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
+{ "name": "Oja Admin Portal", "description": "Staff console for the Oja marketplace", "requestFramePermissions": [] }

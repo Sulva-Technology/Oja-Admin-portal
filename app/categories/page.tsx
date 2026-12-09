@@ -2,204 +2,113 @@
 
 import { useState } from "react";
 import useSWR from "swr";
-import { Plus, Edit2, Trash2 } from "lucide-react";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
-import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import * as api from "@/lib/api";
+import type { AdminCategory } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { errorMessage } from "@/lib/format";
+import { Empty, ErrorBlock, LoadingBlock, PageHeader } from "@/components/State";
 
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
+interface Draft { id?: string; name: string; description: string; percent: string; active: boolean }
+const blank: Draft = { name: "", description: "", percent: "10", active: true };
 
 export default function CategoriesPage() {
-  const { data: categories, error, isLoading, mutate } = useSWR('/api/data?type=categories', fetcher, { refreshInterval: 5000 });
-  
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<any>(null);
-  const [formData, setFormData] = useState({ name: '', commissionRate: 10, featuredPrice: 20 });
+  const { can } = useAuth();
+  const { data, error, isLoading, mutate } = useSWR("categories", api.getCategories);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const canEdit = can("moderator");
 
-  if (isLoading) {
-    return <div className="p-8"><div className="h-8 w-32 bg-muted animate-pulse rounded mb-6"></div><div className="h-[400px] w-full bg-muted/20 animate-pulse rounded"></div></div>;
+  const percent = draft ? Number(draft.percent) : NaN;
+  const valid = !!draft && draft.name.trim().length > 0 && Number.isFinite(percent) && percent >= 0 && percent <= 50;
+
+  async function save() {
+    if (!draft || !valid) return;
+    setBusy(true);
+    setActionError(null);
+    const body = { name: draft.name.trim(), description: draft.description.trim() || undefined, commissionRate: Math.round(percent * 100) / 10000, active: draft.active };
+    try {
+      if (draft.id) await api.updateCategory(draft.id, body);
+      else await api.createCategory(body);
+      await mutate();
+      setDraft(null);
+    } catch (e) {
+      setActionError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
-  if (error || !categories) return <div>Error loading categories</div>;
 
-  const handleOpenNew = () => {
-    setEditingItem(null);
-    setFormData({ name: '', commissionRate: 10, featuredPrice: 20 });
-    setIsFormOpen(true);
-  };
-
-  const handleOpenEdit = (cat: any) => {
-    setEditingItem(cat);
-    setFormData({ name: cat.name, commissionRate: cat.commissionRate, featuredPrice: cat.featuredPrice });
-    setIsFormOpen(true);
-  };
-
-  const handleOpenDelete = (cat: any) => {
-    setEditingItem(cat);
-    setIsDeleteOpen(true);
-  };
-
-  const handleSave = async () => {
-    if (!formData.name) return;
-    
-    await fetch('/api/data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        action: editingItem ? 'updateCategory' : 'createCategory', 
-        payload: editingItem ? { id: editingItem.id, ...formData } : formData
-      })
-    });
-    
-    mutate();
-    setIsFormOpen(false);
-  };
-
-  const handleDelete = async () => {
-    if (!editingItem) return;
-    
-    await fetch('/api/data', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        action: 'deleteCategory', 
-        payload: { id: editingItem.id } 
-      })
-    });
-    
-    mutate();
-    setIsDeleteOpen(false);
-  };
+  async function remove(c: AdminCategory) {
+    if (!window.confirm(`Delete "${c.name}"? If any bookings use it, it is deactivated instead so history stays intact.`)) return;
+    try {
+      const r = await api.deleteCategory(c.id);
+      if (r.deactivated) window.alert(`"${c.name}" is used by existing bookings, so it was deactivated rather than deleted.`);
+      await mutate();
+    } catch (e) {
+      window.alert(errorMessage(e));
+    }
+  }
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">Categories & Pricing</h1>
-        <Button onClick={handleOpenNew}>
-           <Plus className="w-4 h-4 mr-2" /> Add Category
-        </Button>
-      </div>
+      <PageHeader title="Categories & commission">
+        {canEdit && <Button onClick={() => { setDraft(blank); setActionError(null); }}><Plus className="w-4 h-4 mr-2" /> New category</Button>}
+      </PageHeader>
+      <p className="text-sm text-muted-foreground">The commission is locked in on each booking when it is created, so changing a rate never alters jobs already agreed.</p>
 
-      <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>ID</TableHead>
-              <TableHead>Category Name</TableHead>
-              <TableHead className="text-right">Commission Rate (%)</TableHead>
-              <TableHead className="text-right">Featured Listing Price ($)</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {categories.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                  No categories found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              categories.map((c: any) => (
-                <TableRow key={c.id} className="group">
-                  <TableCell className="font-mono text-xs text-muted-foreground">{c.id}</TableCell>
+      <div className="bg-card border border-border rounded-lg shadow-sm">
+        {isLoading ? <LoadingBlock /> : error || !data ? <ErrorBlock error={error} onRetry={() => mutate()} /> : (
+          <Table>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Commission</TableHead><TableHead>Status</TableHead><TableHead /></TableRow></TableHeader>
+            <TableBody>
+              {data.length === 0 ? <TableRow><TableCell colSpan={5}><Empty>No categories.</Empty></TableCell></TableRow> : data.map((c) => (
+                <TableRow key={c.id}>
                   <TableCell className="font-medium">{c.name}</TableCell>
-                  <TableCell className="text-right">{c.commissionRate}%</TableCell>
-                  <TableCell className="text-right">${c.featuredPrice.toFixed(2)}</TableCell>
-                  <TableCell className="text-right space-x-2">
-                    <Button variant="ghost" size="sm" onClick={() => handleOpenEdit(c)} className="h-8 w-8 p-0">
-                      <Edit2 className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => handleOpenDelete(c)} className="h-8 w-8 p-0 hover:bg-destructive/10">
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
+                  <TableCell className="text-muted-foreground max-w-[320px] truncate">{c.description ?? "—"}</TableCell>
+                  <TableCell className="text-right">{(Number(c.commissionRate) * 100).toFixed(2).replace(/\.?0+$/, "")}%</TableCell>
+                  <TableCell>{c.active ? <Badge variant="success">Active</Badge> : <Badge variant="outline">Inactive</Badge>}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    {canEdit && (
+                      <>
+                        <Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => { setDraft({ id: c.id, name: c.name, description: c.description ?? "", percent: String(Math.round(Number(c.commissionRate) * 10000) / 100), active: c.active }); setActionError(null); }}><Pencil className="w-4 h-4" /></Button>
+                        <Button variant="ghost" size="icon" aria-label={`Delete ${c.name}`} onClick={() => remove(c)}><Trash2 className="w-4 h-4 text-destructive" /></Button>
+                      </>
+                    )}
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </div>
 
-      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+      <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
         <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingItem ? 'Edit Category' : 'Create Category'}</DialogTitle>
-            <DialogDescription>
-              Configure the category settings and pricing model.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="space-y-4 py-4">
-             <div className="space-y-2">
-                <label className="text-sm font-medium">Category Name</label>
-                <Input 
-                   value={formData.name} 
-                   onChange={(e) => setFormData({...formData, name: e.target.value})}
-                   placeholder="e.g. Cleaning"
-                />
-             </div>
-             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                   <label className="text-sm font-medium">Commission Rate (%)</label>
-                   <Input 
-                      type="number"
-                      value={formData.commissionRate} 
-                      onChange={(e) => setFormData({...formData, commissionRate: Number(e.target.value)})}
-                      min={0} max={100}
-                   />
-                </div>
-                <div className="space-y-2">
-                   <label className="text-sm font-medium">Featured Price ($)</label>
-                   <Input 
-                      type="number"
-                      value={formData.featuredPrice} 
-                      onChange={(e) => setFormData({...formData, featuredPrice: Number(e.target.value)})}
-                      min={0}
-                   />
-                </div>
-             </div>
-          </div>
-
+          <DialogHeader><DialogTitle>{draft?.id ? "Edit category" : "New category"}</DialogTitle></DialogHeader>
+          {draft && (
+            <div className="space-y-3">
+              <label className="block text-sm font-medium">Name<Input className="mt-1" value={draft.name} maxLength={60} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+              <label className="block text-sm font-medium">Description<Input className="mt-1" value={draft.description} maxLength={300} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
+              <label className="block text-sm font-medium">Platform commission (%)<Input className="mt-1" type="number" min={0} max={50} step={0.25} value={draft.percent} onChange={(e) => setDraft({ ...draft, percent: e.target.value })} /></label>
+              {!valid && draft.percent !== "" && <p className="text-xs text-destructive">Commission must be between 0 and 50%.</p>}
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Active (visible to workers and buyers)</label>
+            </div>
+          )}
+          {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
           <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">Cancel</Button>
-            </DialogClose>
-            <Button onClick={handleSave} disabled={!formData.name.trim()}>
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Category</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete the category "{editingItem?.name}"? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <DialogFooter className="mt-4">
-            <DialogClose asChild>
-              <Button variant="outline">Cancel</Button>
-            </DialogClose>
-            <Button variant="destructive" onClick={handleDelete}>
-              Delete
-            </Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+            <Button disabled={busy || !valid} onClick={save}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </motion.div>
   );
 }
-
