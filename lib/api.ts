@@ -1,19 +1,15 @@
 /**
  * Oja Admin Portal — API client.
  *
- * Talks directly to the Oja backend (NEXT_PUBLIC_API_URL). Every call carries the admin's
- * short-lived access token; on a 401 the client transparently rotates the refresh token once
- * (single-flight, so parallel requests share one refresh) and replays the request. If the refresh
- * fails the session is cleared and the UI returns to the sign-in screen.
- *
- * Storage note: tokens live in localStorage. The portal ships a strict CSP (see next.config.ts) to
- * keep that safe; moving to httpOnly cookies behind a BFF is the next hardening step.
+ * All calls go to this site's own /api/oja/* proxy (see lib/bff.ts), which holds the session in httpOnly cookies:
+ * no token is ever readable by page scripts. On a 401 the client asks the proxy to rotate the session once
+ * (single-flight) and replays the request. If that fails the app returns to sign-in.
+ * localStorage only holds a non-secret "a session probably exists" hint, to avoid pointless requests for visitors.
  */
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1').replace(/\/+$/, '');
+export const API_URL = '/api/oja';
 
-const ACCESS_KEY = 'oja_admin_access';
-const REFRESH_KEY = 'oja_admin_refresh';
+const SESSION_HINT = 'oja_admin_session';
 export const LOGOUT_EVENT = 'oja:admin-logout';
 
 export class ApiError extends Error {
@@ -23,42 +19,27 @@ export class ApiError extends Error {
 }
 
 const isBrowser = () => typeof window !== 'undefined';
-const getAccess = () => (isBrowser() ? localStorage.getItem(ACCESS_KEY) : null);
-const getRefresh = () => (isBrowser() ? localStorage.getItem(REFRESH_KEY) : null);
-
-export function setTokens(access: string, refresh: string) {
-  localStorage.setItem(ACCESS_KEY, access);
-  localStorage.setItem(REFRESH_KEY, refresh);
-}
+export const hasSession = () => isBrowser() && localStorage.getItem(SESSION_HINT) === '1';
+export const markSession = () => { if (isBrowser()) localStorage.setItem(SESSION_HINT, '1'); };
 export function clearTokens() {
-  if (!isBrowser()) return;
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  if (isBrowser()) localStorage.removeItem(SESSION_HINT);
 }
-export const hasSession = () => !!getRefresh();
+
+const CLIENT_HEADER = { 'X-Oja-Client': 'web' };
 
 let refreshing: Promise<boolean> | null = null;
 
-async function rotateTokens(): Promise<boolean> {
-  const refreshToken = getRefresh();
-  if (!refreshToken) return false;
+async function rotateSession(): Promise<boolean> {
   try {
-    const res = await fetch(`${API_URL}/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    setTokens(data.accessToken, data.refreshToken);
-    return true;
+    const res = await fetch(`${API_URL}/auth/refresh`, { method: 'POST', headers: CLIENT_HEADER, cache: 'no-store' });
+    return res.ok;
   } catch {
     return false;
   }
 }
 
 function refreshOnce(): Promise<boolean> {
-  if (!refreshing) refreshing = rotateTokens().finally(() => { refreshing = null; });
+  if (!refreshing) refreshing = rotateSession().finally(() => { refreshing = null; });
   return refreshing;
 }
 
@@ -73,15 +54,14 @@ type Init = Omit<RequestInit, 'body'> & { json?: unknown };
 
 async function raw(path: string, init: Init = {}, retry = true): Promise<Response> {
   const headers = new Headers(init.headers);
-  const token = getAccess();
-  if (token) headers.set('Authorization', `Bearer ${token}`);
+  for (const [k, v] of Object.entries(CLIENT_HEADER)) headers.set(k, v);
   let body: string | undefined;
   if (init.json !== undefined) {
     headers.set('Content-Type', 'application/json');
     body = JSON.stringify(init.json);
   }
   const res = await fetch(`${API_URL}${path}`, { ...init, headers, body, cache: 'no-store' });
-  if (res.status === 401 && retry && getRefresh() && !path.startsWith('/auth/')) {
+  if (res.status === 401 && retry && !path.startsWith('/auth/')) {
     if (await refreshOnce()) return raw(path, init, false);
     clearTokens();
     if (isBrowser()) window.dispatchEvent(new Event(LOGOUT_EVENT));
@@ -254,29 +234,20 @@ export interface AuditEntry {
 export async function login(email: string, password: string, code?: string) {
   const res = await fetch(`${API_URL}/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...CLIENT_HEADER },
     body: JSON.stringify({ email, password, ...(code ? { code } : {}) }),
+    cache: 'no-store',
   });
+  // The proxy refuses (and immediately revokes) a sign-in that is not an administrator's.
   if (!res.ok) throw await parseError(res);
-  const data = await res.json();
-  if (data.role !== 'admin') {
-    // A valid buyer/worker credential must never open the admin console; drop the session we just made.
-    await fetch(`${API_URL}/auth/logout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: data.refreshToken }),
-    }).catch(() => undefined);
-    throw new ApiError('This console is for Oja administrators only.', 403);
-  }
-  setTokens(data.accessToken, data.refreshToken);
+  markSession();
 }
 
 export async function logout() {
-  const refreshToken = getRefresh();
   try {
-    if (refreshToken) await raw('/auth/logout', { method: 'POST', json: { refreshToken } }, false);
+    await fetch(`${API_URL}/auth/logout`, { method: 'POST', headers: CLIENT_HEADER, cache: 'no-store' });
   } catch {
-    /* the local session is cleared regardless */
+    /* the local hint is cleared regardless */
   } finally {
     clearTokens();
   }

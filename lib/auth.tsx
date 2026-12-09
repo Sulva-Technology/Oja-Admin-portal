@@ -24,13 +24,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
 
   const load = useCallback(async () => {
-    if (!api.hasSession()) {
-      setStatus("anonymous");
-      return;
-    }
     try {
       const profile = await api.getMe();
       if (profile.role !== "admin") throw new Error("not an admin");
+      api.markSession();
       setMe(profile);
       setStatus("authenticated");
     } catch {

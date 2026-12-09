@@ -1,15 +1,13 @@
 import type { NextConfig } from 'next';
 
 const isProd = process.env.NODE_ENV === 'production';
-const apiOrigin = (() => {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1').origin;
-  } catch {
-    return "'self'";
-  }
-})();
 
-// The portal holds admin tokens in the browser, so a tight CSP is part of the security model.
+// The browser only talks to this origin: /api/oja/* is a server-side proxy to the API (lib/bff.ts) that keeps the session in
+// httpOnly cookies. The API's address is read on the server at runtime and must be present in production.
+if (isProd && !process.env.OJA_API_URL) {
+  throw new Error('OJA_API_URL must be set for a production build/start (the Oja API base URL incl. /api/v1; see .env.example)');
+}
+
 // Next.js needs inline bootstrap scripts (no nonce pipeline here); eval is dev-only (React refresh).
 const csp = [
   "default-src 'self'",
@@ -17,7 +15,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ${apiOrigin}`,
+  "connect-src 'self'",
   "object-src 'none'",
   "frame-src 'none'",
   "frame-ancestors 'none'",
