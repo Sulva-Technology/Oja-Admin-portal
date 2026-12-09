@@ -50,7 +50,7 @@ function TwoFactorCard() {
         <CardDescription>Required for good security hygiene on any account that can move money.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className={`text-sm font-medium ${me?.twoFactorEnabled ? "text-success" : "text-warning"}`}>{me?.twoFactorEnabled ? "Enabled" : "Not enabled — turn this on"}</div>
+        <div className={`text-sm font-medium ${me?.twoFactorEnabled ? "text-success" : "text-amber-700 dark:text-warning"}`}>{me?.twoFactorEnabled ? "Enabled" : "Not enabled — turn this on"}</div>
         {!me?.twoFactorEnabled && !setup && (
           <Button disabled={busy} onClick={async () => { setBusy(true); setMsg(null); try { setSetup(await api.startTwoFactor()); } catch (e) { setMsg({ ok: false, text: errorMessage(e) }); } finally { setBusy(false); } }}>Set up authenticator app</Button>
         )}
@@ -195,7 +195,7 @@ export default function SettingsPage() {
           <CardHeader><CardTitle>Your account</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
             <div><div className="text-muted-foreground">Email</div><div className="font-medium">{me?.email}</div></div>
-            <div><div className="text-muted-foreground">Permission tier</div><span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary mt-1">{tier ? TIER_LABEL[tier] : "Admin"}</span></div>
+            <div><div className="text-muted-foreground">Permission tier</div><span className="inline-flex rounded-md bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-[#027586] dark:text-primary mt-1">{tier ? TIER_LABEL[tier] : "Admin"}</span></div>
           </CardContent>
         </Card>
         <Card className="shadow-sm border-border">

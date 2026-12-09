@@ -62,8 +62,8 @@ function SidebarContent({ pathname, me, tier, onClose, onSignOut }: { pathname: 
               className={cn(
                 "flex items-center space-x-3 px-3 py-2 rounded-md transition-colors duration-150 ease-in-out text-sm font-medium",
                 isActive 
-                  ? "bg-[#028090] text-white" 
-                  : "text-sidebar-foreground/80 hover:bg-[#028090]/50 hover:text-white"
+                  ? "bg-[#027586] text-white" 
+                  : "text-sidebar-foreground/80 hover:bg-[#027586]/50 hover:text-white"
               )}
             >
               <Icon className="w-5 h-5" />

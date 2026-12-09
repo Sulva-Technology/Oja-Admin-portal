@@ -15,7 +15,7 @@ function Kpi({ title, value, hint, href, tone }: { title: string; value: string 
     <Card className={`shadow-sm border-border h-full ${tone === "warn" ? "border-l-4 border-l-warning" : ""}`}>
       <CardHeader className="pb-2"><CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle></CardHeader>
       <CardContent>
-        <div className={`text-2xl font-bold ${tone === "warn" ? "text-warning" : "text-foreground"}`}>{value}</div>
+        <div className={`text-2xl font-bold ${tone === "warn" ? "text-amber-700 dark:text-warning" : "text-foreground"}`}>{value}</div>
         {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
       </CardContent>
     </Card>

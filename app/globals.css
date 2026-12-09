@@ -37,7 +37,7 @@
   --foreground: #12201F;
   --card: #FFFFFF;
   --card-foreground: #12201F;
-  --primary: #028090;
+  --primary: #027586;
   --primary-foreground: #FFFFFF;
   --secondary: #00A896;
   --secondary-foreground: #FFFFFF;
@@ -49,12 +49,12 @@
   --muted-foreground: #5C6B6B;
   --border: rgba(2, 128, 144, 0.10);
   --input: rgba(2, 128, 144, 0.20);
-  --ring: #028090;
+  --ring: #027586;
   
   --sidebar: #0B3D3E;
   --sidebar-foreground: #FFFFFF;
   
-  --success: #2E9E5B;
+  --success: #1F7A45; /* white text on this is 5.4:1 (WCAG AA) */
   --warning: #E6A93A;
   --danger: #D64545;
   
@@ -83,7 +83,7 @@
   --sidebar: #0B3D3E;
   --sidebar-foreground: #FFFFFF;
   
-  --success: #2E9E5B;
+  --success: #3FB97A; /* dark text on this is AA */
   --warning: #E6A93A;
   --danger: #D64545;
 }

@@ -106,7 +106,7 @@ export default function UsersPage() {
                             {u.suspendedAt ? (
                               <DropdownMenuItem className="cursor-pointer" onClick={() => setTarget({ user: u, suspend: false })}><Play className="mr-2 h-4 w-4" /> Reinstate</DropdownMenuItem>
                             ) : (
-                              <DropdownMenuItem className="cursor-pointer text-warning focus:text-warning" onClick={() => setTarget({ user: u, suspend: true })}><AlertTriangle className="mr-2 h-4 w-4" /> Suspend</DropdownMenuItem>
+                              <DropdownMenuItem className="cursor-pointer text-amber-700 dark:text-warning focus:text-amber-700 dark:focus:text-warning" onClick={() => setTarget({ user: u, suspend: true })}><AlertTriangle className="mr-2 h-4 w-4" /> Suspend</DropdownMenuItem>
                             )}
                           </DropdownMenuContent>
                         </DropdownMenu>
