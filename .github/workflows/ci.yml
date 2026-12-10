@@ -20,3 +20,17 @@ jobs:
       - run: npm run build
         env:
           OJA_API_URL: https://api.example.com/api/v1
+
+  docker:
+    name: Docker image builds and boots
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t oja-admin  .
+      - name: Container starts, serves and runs as non-root
+        run: |
+          docker run -d --name app -p 3000:3000 -e OJA_API_URL=http://api.invalid/api/v1 oja-admin
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:3000/ && break; sleep 2; done
+          curl -fsS -o /dev/null http://localhost:3000/ || { docker logs app; exit 1; }
+          test "$(docker exec app id -u)" != "0"
